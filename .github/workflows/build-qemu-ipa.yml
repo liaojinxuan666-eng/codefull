@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build-ios:
     name: Build Unsigned IPA & TrollStore TIPA
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - name: Checkout repository
