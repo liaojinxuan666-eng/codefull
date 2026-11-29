@@ -148,6 +148,7 @@ private struct MainView: View {
     @SceneStorage("sidebar.visible") var isSideBarVisible: Bool = DefaultUIState.SIDEBAR_VISIBLE
     @SceneStorage("panel.height") var panelHeight: Double = DefaultUIState.PANEL_HEIGHT
     @SceneStorage("panel.visible") var isPanelVisible: Bool = DefaultUIState.PANEL_IS_VISIBLE
+    @SceneStorage("ui.terminalOnlyMode") var isTerminalOnlyMode: Bool = false
 
     func openConsolePanel() {
         if panelHeight < 70 {
@@ -209,6 +210,16 @@ private struct MainView: View {
                         .frame(width: geometry.size.width, height: 20)
                 }
 
+                if isTerminalOnlyMode {
+                    TerminalOnlyWorkspaceView(onExitToIDE: {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isTerminalOnlyMode = false
+                        }
+                    })
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .transition(.opacity)
+                }
+
                 HStack {
                     Spacer()
                     VStack {
@@ -218,6 +229,18 @@ private struct MainView: View {
                     }
                 }.padding(.bottom, 30).frame(width: geometry.size.width)
 
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .toggleTerminalOnlyMode)) { _ in
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isTerminalOnlyMode.toggle()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .setTerminalOnlyMode)) { note in
+                if let enabled = note.object as? Bool {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isTerminalOnlyMode = enabled
+                    }
+                }
             }
         }
         .background(Color.init(id: "sideBar.background").edgesIgnoringSafeArea(.all))

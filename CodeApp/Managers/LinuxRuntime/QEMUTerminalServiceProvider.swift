@@ -145,7 +145,7 @@ final class QEMUTerminalServiceProvider: TerminalServiceProvider {
             "\u{001B}[1;36m=== Code App · QEMU aarch64 Linux Runtime ===\u{001B}[0m",
             "Sandbox: \u{001B}[32mEnabled\u{001B}[0m | JIT: \(jit.jitEnabled ? "\u{001B}[32mActive (CS_DEBUGGED)\u{001B}[0m" : "\u{001B}[33mTCI Fallback (Attach StikDebug / TrollStore JIT)\u{001B}[0m")",
             "QEMU Framework: \(engine.isFrameworkAvailable ? "\u{001B}[32mEmbedded\u{001B}[0m" : "\u{001B}[31mMissing\u{001B}[0m (run Scripts/downloadQEMUFrameworks.sh)")",
-            "Linux Images:   \(engine.hasRequiredImages ? "\u{001B}[32mReady\u{001B}[0m" : "\u{001B}[33mPlace vmlinuz-lts + alpine-aarch64-dev.qcow2 in Documents/LinuxVM/\u{001B}[0m")",
+            "Linux Images:   \(engine.hasRequiredImages ? "\u{001B}[32mReady\u{001B}[0m" : "\u{001B}[33mPlace debian-12-nocloud-arm64.qcow2 + QEMU_EFI.fd in Documents/LinuxVM/\u{001B}[0m")",
             "Open the \u{001B}[1mAI Agents\u{001B}[0m sidebar to start the VM or launch claude / agy / codex.",
             "",
         ]

@@ -20,9 +20,10 @@ struct QEMUPortForward: Codable, Identifiable, Equatable {
 struct QEMUVMConfig: Codable, Equatable {
     var memoryMB: Int = JITDetector.shared.recommendedMemoryMB
     var cpuCores: Int = JITDetector.shared.recommendedCores
+    var uefiFirmwareFilename: String = "QEMU_EFI.fd"
     var kernelFilename: String = "vmlinuz-lts"
     var initrdFilename: String = "initramfs-lts"
-    var rootfsFilename: String = "alpine-aarch64-dev.qcow2"
+    var rootfsFilename: String = "debian-12-nocloud-arm64.qcow2"
     var extraKernelArgs: String = "console=ttyAMA0,115200 root=/dev/vda rw"
     var autoStartOnLaunch: Bool = false
     var preferLinuxTerminal: Bool = true
@@ -66,6 +67,8 @@ final class QEMULinuxEngine: ObservableObject {
     }
     @Published private(set) var logs: [String] = []
     @Published private(set) var activeWorkspaceURL: URL?
+    @Published var isDownloadingImages: Bool = false
+    @Published var downloadStatus: String = ""
 
     let bridge = QEMUBridge()
     private(set) var consoleSocketPath: String = ""
@@ -83,13 +86,17 @@ final class QEMULinuxEngine: ObservableObject {
         return dir
     }
 
+    var uefiURL: URL { vmStorageDirectory.appendingPathComponent(config.uefiFirmwareFilename) }
     var kernelURL: URL { vmStorageDirectory.appendingPathComponent(config.kernelFilename) }
     var initrdURL: URL { vmStorageDirectory.appendingPathComponent(config.initrdFilename) }
     var rootfsURL: URL { vmStorageDirectory.appendingPathComponent(config.rootfsFilename) }
 
+    var hasUEFIFirmware: Bool { FileManager.default.fileExists(atPath: uefiURL.path) }
+    var hasDirectKernel: Bool { FileManager.default.fileExists(atPath: kernelURL.path) }
+
     var hasRequiredImages: Bool {
-        FileManager.default.fileExists(atPath: kernelURL.path)
-            && FileManager.default.fileExists(atPath: rootfsURL.path)
+        FileManager.default.fileExists(atPath: rootfsURL.path)
+            && (hasUEFIFirmware || hasDirectKernel)
     }
 
     var isFrameworkAvailable: Bool {
@@ -105,6 +112,76 @@ final class QEMULinuxEngine: ObservableObject {
             self.config = QEMUVMConfig()
         }
         JITDetector.shared.startMonitoring()
+        ensureVMStorageDirectoryPrepared()
+    }
+
+
+    /// Creates Documents/LinuxVM/ immediately with README & guest init script so it is visible in the iOS Files app.
+    func ensureVMStorageDirectoryPrepared() {
+        let dir = vmStorageDirectory
+        let readmeURL = dir.appendingPathComponent("README.txt")
+        if !FileManager.default.fileExists(atPath: readmeURL.path) {
+            let text = """
+            Code App QEMU aarch64 LinuxVM Directory
+            =======================================
+            Recommended 64-bit Debian 12 (arm64 glibc — full compatibility for agy, claude, codex):
+              1. debian-12-nocloud-arm64.qcow2  (passwordless root, tap download in Terminal-Only Mode)
+              2. QEMU_EFI.fd                    (ARM64 UEFI firmware, or provide vmlinuz-lts + initramfs-lts)
+
+            After booting, log in as root (no password) and run:
+              mkdir -p /workspace && mount -t 9p -o trans=virtio,version=9p2000.L workspace /workspace
+              sh /workspace/LinuxVM/linux-guest-init.sh
+            """
+            try? text.write(to: readmeURL, atomically: true, encoding: .utf8)
+        }
+
+        let initScriptURL = dir.appendingPathComponent("linux-guest-init.sh")
+        if !FileManager.default.fileExists(atPath: initScriptURL.path) {
+            let initScript = """
+            #!/bin/sh
+            set -eu
+            mkdir -p /workspace
+            mount -t 9p -o trans=virtio,version=9p2000.L,msize=1048576 workspace /workspace 2>/dev/null || true
+            if command -v apk >/dev/null 2>&1; then
+                apk update && apk add --no-cache bash zsh git curl jq ca-certificates clang lld gcc g++ make cmake musl-dev python3 py3-pip nodejs npm
+            elif command -v apt-get >/dev/null 2>&1; then
+                apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y bash zsh git curl jq ca-certificates clang lld build-essential cmake python3 python3-pip
+                curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs
+            fi
+            mkdir -p "$HOME/.npm-global" && npm config set prefix "$HOME/.npm-global"
+            export PATH="$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+            npm install -g @anthropic-ai/claude-code @openai/codex || true
+            echo "Ready! Node $(node -v)"
+            """
+            try? initScript.write(to: initScriptURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Downloads official Debian 12 Bookworm (arm64 glibc, nocloud) qcow2 directly into Documents/LinuxVM/.
+    @MainActor
+    func downloadDebianArm64Image() async {
+        guard !isDownloadingImages else { return }
+        ensureVMStorageDirectoryPrepared()
+        isDownloadingImages = true
+        downloadStatus = "Downloading debian-12-nocloud-arm64.qcow2 (glibc)..."
+        defer { isDownloadingImages = false }
+
+        let urlStr = "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-nocloud-arm64.qcow2"
+        guard let url = URL(string: urlStr) else { return }
+        do {
+            let (tmpURL, resp) = try await URLSession.shared.download(from: url)
+            if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                downloadStatus = "HTTP \(http.statusCode) downloading Debian 12 arm64 image"
+                return
+            }
+            if FileManager.default.fileExists(atPath: rootfsURL.path) {
+                try? FileManager.default.removeItem(at: rootfsURL)
+            }
+            try FileManager.default.moveItem(at: tmpURL, to: rootfsURL)
+            downloadStatus = "Downloaded debian-12-nocloud-arm64.qcow2 to Documents/LinuxVM/."
+        } catch {
+            downloadStatus = "Download failed: \(error.localizedDescription)"
+        }
     }
 
     private func saveConfig() {
@@ -180,15 +257,19 @@ final class QEMULinuxEngine: ObservableObject {
             "-m", "\(config.memoryMB)",
             "-smp", "\(config.cpuCores)",
             "-nographic",
-            "-kernel", kernelURL.path,
         ]
 
-        if FileManager.default.fileExists(atPath: initrdURL.path) {
-            args += ["-initrd", initrdURL.path]
+        if hasUEFIFirmware {
+            args += ["-bios", uefiURL.path]
+        } else {
+            args += ["-kernel", kernelURL.path]
+            if FileManager.default.fileExists(atPath: initrdURL.path) {
+                args += ["-initrd", initrdURL.path]
+            }
+            args += ["-append", config.extraKernelArgs]
         }
 
         args += [
-            "-append", config.extraKernelArgs,
             "-drive", "file=\(rootfsURL.path),format=\(rootfsFormat),if=virtio,cache=writeback",
             "-fsdev", "local,id=ws0,path=\(workspaceURL.path),security_model=none",
             "-device", "virtio-9p-pci,fsdev=ws0,mount_tag=workspace",

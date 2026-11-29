@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1DFB754A91947416DA6C8586 /* TerminalOnlyWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBC0B6A81F183429B396EF8E /* TerminalOnlyWorkspaceView.swift */; };
+		A9D7E545435B3C78EA783C0A /* TerminalOnlyWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBC0B6A81F183429B396EF8E /* TerminalOnlyWorkspaceView.swift */; };
 		F29A6BC91B59C09C86DF40CB /* JITDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACFC645CF115F5B07EB134BA /* JITDetector.swift */; };
 		5A9BBB776D4892CD42FF20FF /* JITDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACFC645CF115F5B07EB134BA /* JITDetector.swift */; };
 		4A9549832EA6D998DDC9CE1F /* QEMUBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = B8F938982C0CCBE024CBBFF5 /* QEMUBridge.m */; };
@@ -1422,6 +1424,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		FBC0B6A81F183429B396EF8E /* TerminalOnlyWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalOnlyWorkspaceView.swift"; sourceTree = "<group>"; };
 		ACFC645CF115F5B07EB134BA /* JITDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "JITDetector.swift"; sourceTree = "<group>"; };
 		089AF384904D578733CC17CB /* QEMUBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "QEMUBridge.h"; sourceTree = "<group>"; };
 		B8F938982C0CCBE024CBBFF5 /* QEMUBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "QEMUBridge.m"; sourceTree = "<group>"; };
@@ -2228,6 +2231,7 @@
 		25508A98E8785CF68E42116C /* AIAgentService */ = {
 			isa = PBXGroup;
 			children = (
+				FBC0B6A81F183429B396EF8E /* TerminalOnlyWorkspaceView.swift */,
 				C1D1A1C4F56F3EDC38673EB7 /* AgentBrowserPanelView.swift */,
 				D6020194411573275871180D /* AIAgentExtension.swift */,
 			);
@@ -3669,6 +3673,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A9D7E545435B3C78EA783C0A /* TerminalOnlyWorkspaceView.swift in Sources */,
 				5A9BBB776D4892CD42FF20FF /* JITDetector.swift in Sources */,
 				CCBE389C1D2CC8E17B61E636 /* QEMUBridge.m in Sources */,
 				784E630D59FE634522B572F6 /* QEMULinuxEngine.swift in Sources */,
@@ -3871,6 +3876,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1DFB754A91947416DA6C8586 /* TerminalOnlyWorkspaceView.swift in Sources */,
 				F29A6BC91B59C09C86DF40CB /* JITDetector.swift in Sources */,
 				4A9549832EA6D998DDC9CE1F /* QEMUBridge.m in Sources */,
 				70EFDEBE1A6DD1A1D41368C0 /* QEMULinuxEngine.swift in Sources */,

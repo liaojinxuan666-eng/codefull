@@ -44,6 +44,7 @@ enum AIAgentPreset: String, CaseIterable, Identifiable {
 
 class AIAgentExtension: CodeAppExtension {
     override func onInitialize(app: MainApp, contribution: CodeAppExtension.Contribution) {
+        QEMULinuxEngine.shared.ensureVMStorageDirectoryPrepared()
         if let url = app.workSpaceStorage.currentDirectory._url {
             QEMULinuxEngine.shared.updateWorkspace(url)
         }
@@ -85,6 +86,19 @@ class AIAgentExtension: CodeAppExtension {
             toolBarView: AnyView(EmptyView())
         )
         contribution.panel.registerPanel(panel: browserPanel)
+
+        // 4. Register top-bar quick toggle for full-screen Terminal-Only Mode (works from Welcome & Editor screens)
+        let terminalModeToolbar = ToolbarItem(
+            extenionID: AI_AGENT_EXTENSION_ID,
+            icon: "apple.terminal",
+            onClick: {
+                NotificationCenter.default.post(name: .toggleTerminalOnlyMode, object: nil)
+            },
+            shortCut: .init("j", modifiers: [.command, .shift]),
+            panelToFocusOnTap: nil,
+            shouldDisplay: { _ in true }
+        )
+        contribution.toolBar.registerItem(item: terminalModeToolbar)
     }
 
     override func onWorkSpaceStorageChanged(newUrl: URL) {
@@ -106,6 +120,7 @@ private struct QEMUStatusBarBadge: View {
         }
         .onTapGesture {
             _ = jit.refresh()
+            NotificationCenter.default.post(name: .toggleTerminalOnlyMode, object: nil)
         }
     }
 
@@ -191,6 +206,15 @@ private struct AIAgentSidebarView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
+
+                    Button(action: {
+                        NotificationCenter.default.post(name: .setTerminalOnlyMode, object: true)
+                    }) {
+                        Label("全屏纯终端模式 (装依赖 / Agent)", systemImage: "rectangle.inset.filled")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
                 .padding(10)
                 .background(Color.secondary.opacity(0.08))

@@ -80,7 +80,7 @@ private struct _TerminalView: UIViewRepresentable {
     }
 }
 
-private struct MultiTerminalView: View {
+struct MultiTerminalView: View {
     @EnvironmentObject var App: MainApp
     @AppStorage("consoleFontSize") var consoleFontSize: Int = 14
 
