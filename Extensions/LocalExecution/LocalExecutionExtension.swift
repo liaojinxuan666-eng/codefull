@@ -134,13 +134,13 @@ class LocalExecutionExtension: CodeAppExtension {
         }
 
         if app.terminalOptions.value.shouldShowCompilerPath {
-            activeTerminal.executeScript(
+            await activeTerminal.executeScript(
                 "localEcho.println(`\(parsedCommands.joined(separator: " && "))`);readLine('');")
         } else {
             let commandName =
                 parsedCommands.first?.components(separatedBy: " ").first
                 ?? activeTextEditor.languageIdentifier
-            activeTerminal.executeScript("localEcho.println(`\(commandName)`);readLine('');")
+            await activeTerminal.executeScript("localEcho.println(`\(commandName)`);readLine('');")
         }
         executor.evaluateCommands(parsedCommands)
     }

@@ -228,27 +228,24 @@ final class QEMULinuxEngine: ObservableObject {
             self.state = .starting
         }
 
-        var nsError: NSError?
-        let ok = bridge.start(
-            withArguments: args,
-            onLog: { [weak self] line in
-                self?.appendLog(line)
-            },
-            onExit: { [weak self] code in
-                self?.appendLog("[QEMU] Exited with code \(code)")
-                DispatchQueue.main.async {
-                    self?.state = .stopped
+        do {
+            try bridge.start(
+                withArguments: args,
+                onLog: { [weak self] line in
+                    self?.appendLog(line)
+                },
+                onExit: { [weak self] code in
+                    self?.appendLog("[QEMU] Exited with code \(code)")
+                    DispatchQueue.main.async {
+                        self?.state = .stopped
+                    }
                 }
-            },
-            error: &nsError
-        )
-
-        if ok {
+            )
             DispatchQueue.main.async {
                 self.state = .running
             }
-        } else {
-            let errMsg = nsError?.localizedDescription ?? "Failed to start QEMU"
+        } catch {
+            let errMsg = error.localizedDescription
             appendLog("[QEMU] Error: \(errMsg)")
             DispatchQueue.main.async {
                 self.state = .error(errMsg)
