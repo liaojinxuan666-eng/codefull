@@ -20,6 +20,7 @@ class ExtensionManager: ObservableObject {
         RemoteExecutionExtension(),
         LocalExecutionExtension(),
         TerminalExtension(),
+        AIAgentExtension(),
         ImageViewerExtension(),
         VideoViewerExtension(),
         PDFViewerExtension(),
