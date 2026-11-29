@@ -1,0 +1,81 @@
+#!/bin/sh
+# code-browser — Guest Linux CLI for controlling Code App's built-in WKWebView
+# Accessible from inside QEMU via SLIRP host alias http://10.0.2.2:19222
+#
+# Usage:
+#   code-browser health
+#   code-browser open <url>
+#   code-browser dom
+#   code-browser console [--clear]
+#   code-browser eval '<js>'
+#   code-browser click '<css-selector>'
+#   code-browser type '<css-selector>' '<text>'
+#   code-browser screenshot [output.png]
+
+set -eu
+
+BASE_URL="${CODE_BROWSER_URL:-http://10.0.2.2:19222}"
+CMD="${1:-help}"
+shift || true
+
+json_escape() {
+    python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"
+}
+
+case "$CMD" in
+    health)
+        curl -sS "$BASE_URL/health"
+        echo ""
+        ;;
+    open|navigate)
+        URL="${1:?Usage: code-browser open <url>}"
+        BODY="{\"url\":$(json_escape "$URL")}"
+        curl -sS -X POST -H "Content-Type: application/json" -d "$BODY" "$BASE_URL/navigate"
+        echo ""
+        ;;
+    dom)
+        curl -sS "$BASE_URL/dom"
+        echo ""
+        ;;
+    console)
+        if [ "${1:-}" = "--clear" ]; then
+            curl -sS "$BASE_URL/console?clear=1"
+        else
+            curl -sS "$BASE_URL/console"
+        fi
+        echo ""
+        ;;
+    eval)
+        JS="${1:?Usage: code-browser eval <js>}"
+        BODY="{\"js\":$(json_escape "$JS")}"
+        curl -sS -X POST -H "Content-Type: application/json" -d "$BODY" "$BASE_URL/eval"
+        echo ""
+        ;;
+    click)
+        SEL="${1:?Usage: code-browser click <selector>}"
+        BODY="{\"selector\":$(json_escape "$SEL")}"
+        curl -sS -X POST -H "Content-Type: application/json" -d "$BODY" "$BASE_URL/click"
+        echo ""
+        ;;
+    type)
+        SEL="${1:?Usage: code-browser type <selector> <text>}"
+        TXT="${2:?Usage: code-browser type <selector> <text>}"
+        BODY="{\"selector\":$(json_escape "$SEL"),\"text\":$(json_escape "$TXT")}"
+        curl -sS -X POST -H "Content-Type: application/json" -d "$BODY" "$BASE_URL/type"
+        echo ""
+        ;;
+    screenshot)
+        OUT="${1:-}"
+        if [ -n "$OUT" ]; then
+            curl -sS "$BASE_URL/screenshot?format=png" -o "$OUT"
+            echo "{\"ok\":true,\"saved\":\"$OUT\"}"
+        else
+            curl -sS "$BASE_URL/screenshot"
+            echo ""
+        fi
+        ;;
+    *)
+        echo "code-browser — Control Code App's built-in iOS WKWebView from QEMU Linux"
+        echo "Commands: health | open <url> | dom | console [--clear] | eval <js> | click <sel> | type <sel> <text> | screenshot [out.png]"
+        ;;
+esac
