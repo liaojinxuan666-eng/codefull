@@ -1,0 +1,130 @@
+name: Build Code App (QEMU + AI Agent) IPA & TIPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      utm_sysroot_url:
+        description: "Optional URL to UTM Sysroot-iOS-arm64.tar.gz to auto-embed qemu-aarch64-softmmu.framework"
+        required: false
+        default: ""
+      xcode_scheme:
+        description: "Xcode Scheme to build"
+        required: false
+        default: "Code App"
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build Unsigned IPA & TrollStore TIPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Select Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          echo "Using Xcode: $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - name: Cache Code App Resources
+        id: cache-resources
+        uses: actions/cache@v4
+        with:
+          path: Resources
+          key: codeapp-resources-${{ hashFiles('downloadFrameworks.sh') }}
+
+      - name: Download Base Frameworks
+        if: steps.cache-resources.outputs.cache-hit != 'true'
+        run: |
+          chmod +x downloadFrameworks.sh
+          ./downloadFrameworks.sh
+
+      - name: Resolve Swift Packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Code.xcodeproj \
+            -scheme "${{ inputs.xcode_scheme || 'Code App' }}"
+
+      - name: Build Code App (Release, Unsigned)
+        run: |
+          xcodebuild build \
+            -project Code.xcodeproj \
+            -scheme "${{ inputs.xcode_scheme || 'Code App' }}" \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM=""
+
+      - name: Embed QEMU aarch64 Framework (Optional)
+        env:
+          SYSROOT_URL: ${{ inputs.utm_sysroot_url || vars.UTM_SYSROOT_URL }}
+        run: |
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
+          if [ -n "$SYSROOT_URL" ]; then
+            echo "Fetching UTM QEMU iOS arm64 sysroot..."
+            mkdir -p build/utm_sysroot
+            curl -fL "$SYSROOT_URL" -o build/utm_sysroot/sysroot.tar.gz
+            tar -xzf build/utm_sysroot/sysroot.tar.gz -C build/utm_sysroot
+            mkdir -p "$APP_PATH/Frameworks"
+            find build/utm_sysroot -name "qemu-aarch64-softmmu.framework" -exec cp -R {} "$APP_PATH/Frameworks/" \;
+            find build/utm_sysroot -name "*.dylib" -exec cp -n {} "$APP_PATH/Frameworks/" \; || true
+            ls -la "$APP_PATH/Frameworks" | head -n 40
+          else
+            echo "No utm_sysroot_url provided; building with dynamic QEMUBridge loader."
+          fi
+
+      - name: Package Unsigned IPA (SideStore / AltStore + StikDebug JIT)
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          rm -rf build/ipa/Payload/*.app/_CodeSignature
+          cd build/ipa
+          zip -qr ../../CodeApp-QEMU-Unsigned.ipa Payload
+
+      - name: Package TrollStore TIPA (Preserving App Sandbox + JIT)
+        run: |
+          brew install ldid || true
+          mkdir -p build/tipa/Payload
+          cp -R "$APP_PATH" build/tipa/Payload/
+          TIPA_APP=$(find build/tipa/Payload -maxdepth 1 -name "*.app" | head -n 1)
+
+          # Preserve App Sandbox while enabling get-task-allow for TrollStore JIT
+          cp "Code App.entitlements" build/tipa/trollstore.entitlements
+          /usr/libexec/PlistBuddy -c "Add :get-task-allow bool true" build/tipa/trollstore.entitlements 2>/dev/null || \
+          /usr/libexec/PlistBuddy -c "Set :get-task-allow true" build/tipa/trollstore.entitlements
+
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -Sbuild/tipa/trollstore.entitlements "$TIPA_APP"
+            if [ -d "$TIPA_APP/Frameworks" ]; then
+              find "$TIPA_APP/Frameworks" \( -name "*.dylib" -o -name "*.framework" \) -exec ldid -S {} \; || true
+            fi
+          fi
+
+          cd build/tipa
+          zip -qr ../../CodeApp-QEMU-TrollStore.tipa Payload
+
+      - name: Upload IPA & TIPA Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CodeApp-QEMU-iOS-Builds
+          path: |
+            CodeApp-QEMU-Unsigned.ipa
+            CodeApp-QEMU-TrollStore.tipa
+          retention-days: 14
