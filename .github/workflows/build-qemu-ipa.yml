@@ -3,8 +3,8 @@ name: Build Code App (QEMU + AI Agent) IPA & TIPA
 on:
   workflow_dispatch:
     inputs:
-      utm_sysroot_url:
-        description: "Optional URL to UTM Sysroot-iOS-arm64.tar.gz to auto-embed qemu-aarch64-softmmu.framework"
+      utm_ipa_url:
+        description: "Optional custom UTM.ipa download URL (leave empty to auto-fetch latest UTM.ipa from GitHub Releases)"
         required: false
         default: ""
       xcode_scheme:
@@ -20,8 +20,8 @@ concurrency:
 
 jobs:
   build-ios:
-    name: Build Unsigned IPA & TrollStore TIPA
-    runs-on: macos-26
+    name: Build Unsigned IPA & TrollStore TIPA (with QEMU aarch64)
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
@@ -71,23 +71,60 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM=""
 
-      - name: Embed QEMU aarch64 Framework (Optional)
+      - name: Auto-Extract QEMU aarch64 Framework & QEMU_EFI.fd from UTM.ipa
         env:
-          SYSROOT_URL: ${{ inputs.utm_sysroot_url || vars.UTM_SYSROOT_URL }}
+          CUSTOM_UTM_URL: ${{ inputs.utm_ipa_url || vars.UTM_IPA_URL }}
         run: |
           APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
-          if [ -n "$SYSROOT_URL" ]; then
-            echo "Fetching UTM QEMU iOS arm64 sysroot..."
-            mkdir -p build/utm_sysroot
-            curl -fL "$SYSROOT_URL" -o build/utm_sysroot/sysroot.tar.gz
-            tar -xzf build/utm_sysroot/sysroot.tar.gz -C build/utm_sysroot
-            mkdir -p "$APP_PATH/Frameworks"
-            find build/utm_sysroot -name "qemu-aarch64-softmmu.framework" -exec cp -R {} "$APP_PATH/Frameworks/" \;
-            find build/utm_sysroot -name "*.dylib" -exec cp -n {} "$APP_PATH/Frameworks/" \; || true
-            ls -la "$APP_PATH/Frameworks" | head -n 40
+
+          mkdir -p build/utm_extract build/firmware
+          if [ -n "$CUSTOM_UTM_URL" ]; then
+            UTM_URL="$CUSTOM_UTM_URL"
           else
-            echo "No utm_sysroot_url provided; building with dynamic QEMUBridge loader."
+            UTM_URL=$(curl -fsSL https://api.github.com/repos/utmapp/UTM/releases/latest \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); assets=[a["browser_download_url"] for a in d.get("assets",[]) if a["name"].endswith(".ipa") and "SE" not in a["name"] and "Remote" not in a["name"]]; print(assets[0] if assets else "")')
+          fi
+
+          if [ -z "$UTM_URL" ]; then
+            echo "::error::Could not resolve latest UTM.ipa download URL."
+            exit 1
+          fi
+
+          echo "Downloading UTM.ipa from: $UTM_URL"
+          curl -fL "$UTM_URL" -o build/utm_extract/UTM.ipa
+          unzip -q build/utm_extract/UTM.ipa -d build/utm_extract/unpacked
+
+          UTM_APP=$(find build/utm_extract/unpacked/Payload -maxdepth 1 -name "*.app" | head -n 1)
+          mkdir -p "$APP_PATH/Frameworks"
+
+          # Copy qemu-aarch64-softmmu.framework plus all shared non-qemu dependency frameworks (glib, pixman, slirp, ffi, etc.)
+          if [ -d "$UTM_APP/Frameworks" ]; then
+            for fw in "$UTM_APP/Frameworks"/*; do
+              base=$(basename "$fw")
+              case "$base" in
+                qemu-aarch64-softmmu.framework)
+                  cp -Rn "$fw" "$APP_PATH/Frameworks/"
+                  ;;
+                qemu-*.framework)
+                  # Skip other architectures (x86_64, riscv, ppc, etc.) to keep IPA small
+                  ;;
+                *.framework|*.dylib)
+                  cp -Rn "$fw" "$APP_PATH/Frameworks/"
+                  ;;
+              esac
+            done
+          fi
+
+          echo "Embedded QEMU & dependency frameworks:"
+          ls -lh "$APP_PATH/Frameworks" | grep -E "qemu|glib|pixman|slirp|ffi|gobject|gio" || true
+
+          # Extract ARM64 UEFI firmware (edk2-aarch64-code.fd -> QEMU_EFI.fd)
+          EFI_SRC=$(find "$UTM_APP" -name "edk2-aarch64-code.fd" | head -n 1)
+          if [ -n "$EFI_SRC" ]; then
+            cp "$EFI_SRC" build/firmware/QEMU_EFI.fd
+            cp "$EFI_SRC" "$APP_PATH/QEMU_EFI.fd"
+            echo "Extracted QEMU_EFI.fd ($(ls -lh build/firmware/QEMU_EFI.fd | awk '{print $5}'))"
           fi
 
       - name: Package Unsigned IPA (SideStore / AltStore + StikDebug JIT)
@@ -111,20 +148,21 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :get-task-allow true" build/tipa/trollstore.entitlements
 
           if command -v ldid >/dev/null 2>&1; then
-            ldid -Sbuild/tipa/trollstore.entitlements "$TIPA_APP"
             if [ -d "$TIPA_APP/Frameworks" ]; then
-              find "$TIPA_APP/Frameworks" \( -name "*.dylib" -o -name "*.framework" \) -exec ldid -S {} \; || true
+              find "$TIPA_APP/Frameworks" -maxdepth 1 \( -name "*.dylib" -o -name "*.framework" \) -exec ldid -S {} \; || true
             fi
+            ldid -Sbuild/tipa/trollstore.entitlements "$TIPA_APP"
           fi
 
           cd build/tipa
           zip -qr ../../CodeApp-QEMU-TrollStore.tipa Payload
 
-      - name: Upload IPA & TIPA Artifacts
+      - name: Upload IPA, TIPA & QEMU_EFI.fd Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: CodeApp-QEMU-iOS-Builds
           path: |
             CodeApp-QEMU-Unsigned.ipa
             CodeApp-QEMU-TrollStore.tipa
+            build/firmware/QEMU_EFI.fd
           retention-days: 14
